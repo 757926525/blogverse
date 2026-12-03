@@ -1,46 +1,26 @@
-# 博客移动应用
+# 文字星球 (Blogverse) - 全场景现代博客与创作平台
 
-一个以移动阅读和轻量创作为核心的中文博客示例。应用提供发现、收藏、创作和个人四个主入口，包含文章专题筛选、搜索、精选文章、阅读详情、点赞/收藏状态以及本机草稿恢复。内容目前是随仓库交付的演示数据；收藏、点赞、已读与草稿状态保存在本机，不依赖登录或线上内容 API。
+一款以优雅阅读、轻量创作与多维结构美学为核心的全栈/静态双模博客系统（Vite + React 19 + Tailwind CSS v4 + Express / Cloudflare Pages Functions）。
 
-## 技术与目录
+## 核心特性
 
-项目使用 Expo SDK、Expo Router、React Native、TypeScript、NativeWind，并保留可选的 Express/tRPC/Drizzle API starter。`app/` 是移动页面和路由，`lib/blog-data.ts` 保存演示文章，`lib/blog-store.tsx` 管理本地状态，`assets/images/` 保存应用品牌资源。`server/` 与 `drizzle/` 属于可选后端，并不是静态博客演示页的运行前置条件。
+1. **10 种结构设计风格**：宣纸墨韵、瑞士包豪斯、赛博霓虹、复古打字机、北欧毛玻璃、极夜纯黑、森林原木、胶片拍立得、华尔街报刊、梦幻极光（差异化边框、圆角、阴影、毛玻璃与字体结构）。
+2. **9 种语言精细适配**：简体中文、繁體中文、English、हिन्दी（印地语）、العربية（阿拉伯语含 RTL 排版）、Deutsch、Français、한국어、Español。
+3. **手机 / 电脑一键切换**：手机模式提供触控友好的底部导航与大触控区；电脑模式提供顶部栏导航、多栏网格与双栏实时分屏编辑器。
+4. **真实基础设施状态灯与对象存储绑定**：设置区提供数据库与对象存储桶真实探测状态灯、页眉提供同步状态指示灯，支持后台绑定 Cloudflare R2 / 腾讯云 COS / 阿里云 OSS / AWS S3 与 Cloudflare D1。
+5. **全平台即刻部署**：
+   - **GitHub Pages**：推送即自动部署，自动适配子路径与 `404.html` 路由。
+   - **Cloudflare Pages**：支持 Git 自动拉取构建（内置 `/functions/api/*` 与 D1/R2/KV 绑定）及 ZIP 上传部署。
+   - **腾讯云 / 阿里云 / Vercel / Netlify**：支持应用内一键下载 `blogverse-pages-dist.zip` 上传部署。
+   - **Docker / ClawCloud (Cloady) / 独角鲸云 VPS**：内置多架构 `Dockerfile`、`docker-compose.yml` 与 GitHub Actions 自动镜像构建。
 
-## 本地开发
-
-需要 Node.js 22 与 pnpm 9.12.0。推荐用 Corepack 固定包管理器版本：
-
-```bash
-corepack enable
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Metro/Web 使用端口 `8081`，可选 API 服务使用 `3000`。常用检查命令：
+## 本地开发与构建
 
 ```bash
-pnpm check
-pnpm lint
-pnpm test
-pnpm build:web
+npm install
+npm run dev       # 启动 Express + Vite 全栈服务（端口 3000）
+npm run build     # 构建生产静态产物至 dist/
+npm run start     # 生产模式启动服务
 ```
 
-`pnpm build:web` 会将 Expo Router 静态站点导出到 `dist/`。`pnpm package:web` 会构建并生成 `artifacts/blogverse-pages.zip`，适合下载或上传；本地构建产物默认被 Git 忽略。
-
-## 首选部署：Cloudflare Pages
-
-最省事的自动更新方式是将 GitHub 仓库连接到 Cloudflare Pages。每次推送到生产分支后，Pages 自动拉取源码、运行 `pnpm build:web` 并发布 `dist/`。连接步骤、环境变量、静态包获取方式和手动上传命令见[部署指南](DEPLOYMENT.md)。
-
-需要了解 Vercel、Netlify、GitHub Pages、Android/iOS 原生构建或可选 API 部署，请看[多平台部署指南](DEPLOYMENT.md)。
-
-## 配置与安全
-
-纯演示版不需要构建变量。启用登录或独立 API 时，浏览器/应用构建参数与后端运行秘密必须分开设置；所有 `EXPO_PUBLIC_*` 变量都会进入客户端产物，不能放令牌、数据库密码或私钥。安全的占位模板在[`.env.example`](.env.example)，完整用途和平台变量配置见[构建变量说明](DEPLOYMENT.md#构建变量和秘密)。
-
-客户端构建变量：`EXPO_PUBLIC_API_BASE_URL`、`MANUS_PROJECT_ID`、`MANUS_OAUTH_PORTAL_URL`、`MANUS_OAUTH_API_URL`、`OWNER_OPEN_ID`、`OWNER_NAME`、`EXPO_BASE_URL`；除部署路径外，这些值会进入客户端代码。可选 API 服务运行变量：`DATABASE_URL`、`MANUS_JWT_SECRET`、`MANUS_PROJECT_ID`、`MANUS_OAUTH_API_URL`、`OWNER_OPEN_ID`、`ALLOWED_WEB_ORIGINS`、`PORT`、`BUILT_IN_FORGE_API_URL`、`BUILT_IN_FORGE_API_KEY`。数据库 DSN、JWT secret 和 Forge API key 仅放后端密钥配置；完整别名和逐平台设置见部署指南。
-
-## GitHub 仓库
-
-当前项目的主版本仓库仍由 Manus 管理。此移动项目不支持将 canonical 主仓库切换到 GitHub；如需 GitHub 版本，只能在明确授权后另存为私有副本，且副本不会替换 Manus 主仓库。当前自动发布处于关闭状态，推送 Manus 检查点不会自动发布网站；Cloudflare Pages Git 自动部署须由仓库所有者在 Cloudflare 中连接 GitHub 后才会生效。
-
-`dist/` 和生成 ZIP 不提交，因为它们可由固定命令重复构建。请先确认 GitHub 副本的可见性与 GitHub Pages 的公开发布行为，再决定是否启用公开静态站点。
+详细多平台上线指南请参阅 [DEPLOYMENT.md](./DEPLOYMENT.md)。

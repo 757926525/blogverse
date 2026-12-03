@@ -1,196 +1,109 @@
-# 部署指南
+# BlogVerse 全平台部署与运维指南
 
-“博客”是 Expo Router 应用。本文按产物分为三类：静态 Web 前端、Android/iOS 原生应用，以及可选的 Node API。**Cloudflare Pages Git 集成是静态 Web 的首选方案**：连接 GitHub 仓库后由 Pages 拉取并自动构建。Expo 的静态导出模式会在构建时为路由生成 HTML；项目已将四篇演示文章加入 `generateStaticParams()`，因此对应文章路径也会预渲染。Expo Router 的静态输出、动态路由和服务器模式有不同限制，请不要把静态文件部署当作 SSR 或 API 服务。[6]
+本项目已完成全面兼容改造，同时支持 **GitHub Pages**、**Cloudflare Pages（Git 自动拉取 + Functions 全栈 + 直接上传）**、**腾讯云 (EdgeOne / COS)**、**阿里云 (ESA / OSS)**、**Docker / ClawCloud (Cloady) / Zeabur / 1Panel / 独角鲸云 VPS**，以及 **Vercel / Netlify**。
 
-## 当前仓库与发布状态
+---
 
-当前主版本仓库由 Manus 管理，且本移动项目不支持把 canonical 主仓库切换为 GitHub。若需 GitHub 副本，须由所有者明确授权创建独立私有仓库；副本不会替换 Manus 主仓库。当前 Manus 自动发布关闭；本指南的 Cloudflare Pages 步骤是可执行的部署方案，但需要所有者把 GitHub 仓库连接到自己的 Cloudflare 账户后才会开始部署。
+## 一、GitHub Pages 一键自动部署指南
 
-## 快速选择
+仓库已内置优化后的 `.github/workflows/pages.yml`，完美解决子路径资源 404 与 SPA 刷新白屏问题：
 
-- 想从 GitHub 自动拉取并持续部署网站：使用 **Cloudflare Pages → Connect to Git**。
-- 想上传一次静态构建包：运行 `pnpm package:web`，在 Cloudflare Pages 新建 Direct Upload 项目，上传 ZIP 或 `dist/` 文件夹。
-- 想选其他静态托管：使用 Vercel、Netlify 或 GitHub Pages 的配置和工作流。
-- 想生成手机安装包或商店版本：使用 Expo EAS Build / Submit；Pages/Vercel/Netlify 不会生成原生 APK、AAB 或 IPA。
-- 想启用登录、tRPC 或数据库：另行部署 `Dockerfile.api` 或运行 Node API 服务。纯演示博客不需要这一步。
+### 操作步骤
+1. 将代码推送到您的 GitHub 仓库（`main` 或 `master` 分支）。
+2. 进入 GitHub 仓库页面 → **Settings（设置）** → **Pages**。
+3. 在 **Build and deployment → Source** 中选择 **GitHub Actions**。
+4. 触发方式：推送任意提交，或进入 **Actions → Deploy GitHub Pages & Build Cloud Pages Bundle → Run workflow**。
+5. 部署成功后，访问 `https://<您的用户名>.github.io/<仓库名>/` 即可使用（若绑定了自定义域名也会自动适配根路径 `/`）。
 
-## 构建变量和秘密
+### 已内置的 GitHub Pages 兼容修复
+- 自动探测仓库子路径并注入 `VITE_BASE_URL=/<repo>/`，所有 JS/CSS/图标均走相对基路径加载。
+- 自动生成 `404.html`（SPA 路由回退）与 `.nojekyll`（防止 `_` 开头文件被 Jekyll 忽略）。
+- 在 Workflow 的 **Artifacts** 中同时输出一份根路径打包产物 `blogverse-pages-dist`，可直接下载上传到 Cloudflare / 腾讯云 / 阿里云。
 
-### 静态 Web / 移动应用客户端构建
+---
 
-如果仅发布仓库内置的演示内容，以下变量都可以留空。
+## 二、Cloudflare Pages 部署指南（已彻底修复拉取/构建失败）
 
-- `EXPO_PUBLIC_API_BASE_URL`：tRPC/API 的服务根地址，例如 `https://api.example.com`；不要附加 `/api/trpc`。Web 登录回调也使用该 API 主机。**它会公开在客户端包中。**
-- `MANUS_PROJECT_ID`：OAuth 应用 ID；会映射为客户端 `EXPO_PUBLIC_APP_ID`。旧别名 `VITE_APP_ID` 仍兼容。**它会公开在客户端包中。**
-- `MANUS_OAUTH_PORTAL_URL`：登录门户公开 URL；旧别名 `VITE_OAUTH_PORTAL_URL` 仍兼容。**它会公开在客户端包中。**
-- `MANUS_OAUTH_API_URL`：OAuth 服务公开 URL；旧别名 `OAUTH_SERVER_URL` 仍兼容。**它会公开在客户端包中。**
-- `OWNER_OPEN_ID`、`OWNER_NAME`：应用所需的所有者标识/显示名称；运行时会映射成 `EXPO_PUBLIC_OWNER_OPEN_ID`、`EXPO_PUBLIC_OWNER_NAME`。**它们会公开在客户端包中。**
-- `EXPO_BASE_URL`：静态站点部署在域名子路径时的 Expo `experiments.baseUrl`。例如 GitHub Pages 项目站点为 `/blogverse`；域名根目录部署留空。
+### 为什么此前在 CF 拉取 GitHub 构建 Pages 会失败？已全部修复：
+1. **同步更新 `pnpm-lock.yaml` 与 `package-lock.json`（解决 `ERR_PNPM_OUTDATED_LOCKFILE`）**：Cloudflare Pages 构建机默认检测到仓库中的 `pnpm-lock.yaml` 并执行 `pnpm install`（CI 模式下默认强制校验锁文件）。现已使用与 CF 一致的 `pnpm@10.11.1` 重新生成完全匹配当前 `package.json` 的 `pnpm-lock.yaml` 与 `package-lock.json`，并对齐 `@types/react` 版本解决 peer 依赖冲突，同时新增 `.npmrc`（设置 `frozen-lockfile=false`、`auto-install-peers=true`）双保险兜底。
+2. **兼容 `npm run build` 与 `pnpm build:web`**：在 `package.json` 同时提供 `build` 与 `build:web`（均执行 `vite build`），无论 CF 后台保留旧版命令还是新命令都能一次成功。
+3. **锁定 Node 22 环境**：已添加 `.node-version`、`.nvmrc` 与 `package.json` `engines` 字段，确保 CF 构建机自动启用 Node 22。
+4. **干净的 `wrangler.jsonc` 与内置边缘接口 (`/functions/api/*`)**：`wrangler.jsonc` 仅声明 `pages_build_output_dir: "./dist"`，不硬编码不存在的 D1/R2 ID，拉取构建零报错；内置 `/api/health`、`/api/status`、`/api/auth`、`/api/sync` 与 `/api/upload`。
 
-Expo 约定 `EXPO_PUBLIC_*` 变量会被静态内联到客户端代码，所以它们不是秘密存储区。[14] 不要把任何 API Key、签名密钥、数据库 DSN、服务账号 JSON 或访问令牌放在这些变量里。平台变量通常在项目的 Build/Environment 设置中添加；更改后要重新构建和部署。
+> **提示**：如果您是通过手动复制/推送代码到 GitHub 的方式更新仓库，请务必将根目录的新版 `pnpm-lock.yaml`、`package-lock.json`、`package.json` 与 `.npmrc` 一并提交覆盖到 GitHub，否则远端残留的旧版 `pnpm-lock.yaml` 仍会触发校验失败。
 
-### 可选 Node API 服务端运行变量
+### 方式 A：Cloudflare Pages 关联 GitHub 自动拉取构建
+1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers 和 Pages** → **创建** → **Pages** → **连接到 Git**。
+2. 选择您的 GitHub 仓库，配置构建参数：
+   - **构建命令 (Build command)**：`npm run build`（或 `pnpm build` / `pnpm build:web`）
+   - **构建输出目录 (Build output directory)**：`dist`
+   - **环境变量（可选）**：`PASSWORD=您的管理员密码`（默认 `123456`）
+3. 点击 **保存并部署**，即可自动拉取并成功上线。
+4. **绑定全栈存储（可选）**：部署后进入 Pages 项目 → **设置 → 函数 (Functions)**：
+   - **D1 数据库绑定**：变量名填 `DB`，关联您创建的 D1 数据库（首次访问自动建表）。
+   - **R2 存储桶绑定**：变量名填 `BUCKET`，关联您的 R2 存储桶（文章配图自动持久化）。
+   - **KV 命名空间绑定**（可选备选）：变量名填 `KV`。
 
-只有在启用登录、数据库或 tRPC API 时才需要配置这些变量。请通过托管平台的服务器端 Secrets/Environment 设置保存，不要提交实际 `.env` 文件。
+### 方式 B：Cloudflare Pages 直接上传 ZIP / 文件夹
+1. 在应用内 **「我的 → Pages 静态上传包与部署指南」** 点击 **下载 Pages 上传包 (.zip)**（或从 GitHub Actions Artifacts 下载 `blogverse-pages-dist`）。
+2. 在 CF Dashboard 选择 **Workers 和 Pages → 创建 → Pages → 上传资产 (Upload assets)**，拖入 ZIP 即可发布。
 
-- `DATABASE_URL`：MySQL 连接串，数据库功能需要；运行迁移也需要它。不要在浏览器构建变量中填写。
-- `MANUS_JWT_SECRET`：服务器会话签名密钥；仅服务端使用。旧别名 `JWT_SECRET` 兼容。
-- `MANUS_PROJECT_ID`：OAuth 应用标识，服务端也读取此变量；旧别名 `VITE_APP_ID` 兼容。它是标识，不是秘密。
-- `MANUS_OAUTH_API_URL`：OAuth 服务 URL；旧别名 `OAUTH_SERVER_URL` 兼容。
-- `OWNER_OPEN_ID`：服务端 owner 标识。
-- `ALLOWED_WEB_ORIGINS`：可选 API CORS 白名单，用逗号分隔**精确源**，例如 `https://blog.example.com,https://preview.example.com`。只允许协议、主机和端口完全匹配的来源；不要填写路径或通配符。
-- `PORT`：HTTP 监听端口；容器默认 `3000`，云平台设置时以平台注入值为准。
-- `BUILT_IN_FORGE_API_URL`、`BUILT_IN_FORGE_API_KEY`：仅当你实际启用模板中对应的 Manus 集成服务时才设置；`API_KEY` 是秘密。
+---
 
-根目录的 [`.env.example`](.env.example) 只含空值模板。首次在某平台配置时复制变量名和值到平台控制台，不要把本地 `.env` 提交。`.gitignore` 已忽略 `.env` 和 `.env.*`，并保留 `.env.example`。
+## 三、腾讯云部署指南（EdgeOne Pages / COS）
 
-## Cloudflare Pages（首选）
+- **腾讯云 EdgeOne Pages（推荐）**：
+  - 关联 Git 仓库：构建命令填 `npm run build`，输出目录填 `dist`，Node 版本选 `22`。
+  - 直接上传：下载应用内导出的 `blogverse-pages-dist.zip` 解压后整包上传。
+- **腾讯云 COS 静态网站**：
+  1. 创建「公有读私有写」存储桶。
+  2. 开启 **基础配置 → 静态网站**：默认首页 `index.html`，错误文档 `404.html`。
+  3. 上传解压后的全部文件至存储桶根目录，或运行 `coscmd upload -r dist/ /`。
 
-### 方式 A：连接 GitHub 自动拉取部署
+---
 
-1. 先将此项目推送到 GitHub。进入 Cloudflare 控制台的 **Workers & Pages → Create application → Pages → Connect to Git**，授权 GitHub 并选择仓库。[1]
-2. 选择生产分支（通常为 `main`），Root directory 留空或 `/`。
-3. 构建命令填写 `pnpm build:web`，Build output directory 填 `dist`。仓库的 `.nvmrc` 固定 Node 22，`packageManager` 固定 pnpm 9.12.0；不要换成后端 `pnpm build`。
-4. 如要接 API/OAuth，在 Pages 项目 **Settings → Environment variables** 中设置上节的客户端公开变量，再部署一次。Pages 构建配置中 `dist` 是通用静态输出目录示例；本项目已实际验证 Expo 导出到 `dist/`。[3]
-5. 点击 **Save and Deploy**。之后生产分支的新提交触发自动拉取、构建和部署；启用的其他分支可以作为预览部署。[1][2]
+## 四、阿里云部署指南（ESA Pages / OSS）
 
-该仓库包含 `wrangler.jsonc`，声明项目名和 `./dist` 输出目录，可供 Wrangler/Pages 使用。Git 集成与 Direct Upload 是建项目时选择的两种项目类型，**不能把已创建的项目类型直接转换为另一种**。Pages Git 集成项目不能使用仪表盘拖放上传；若要用 Dashboard Direct Upload，请另建一个 Direct Upload Pages 项目。Git 集成项目仍可用 Wrangler 手动上传目录，但手动部署不是模式转换。[2][4]
+- **阿里云 ESA (Edge Security Acceleration)**：
+  - 创建 Pages 项目，构建命令填 `npm run build`，输出目录填 `dist`；或直接上传静态产物。
+- **阿里云 OSS 静态页面**：
+  1. 新建公共读 Bucket。
+  2. 在 **数据管理 → 静态页面** 设置默认首页 `index.html`，默认 404 页 `404.html`。
+  3. 上传 `dist/` 全部文件至根目录，或运行 `ossutil cp -r dist/ oss://your-bucket-name/ --update`。
 
-### 方式 B：一键上传文件/ZIP
+---
 
-在项目根目录执行：
+## 五、Docker / ClawCloud (Cloady) / Zeabur / 独角鲸云 VPS
 
+### 1. GitHub Actions 自动镜像构建
+`.github/workflows/docker.yml` 使用仓库内置 `GITHUB_TOKEN` 自动构建 `linux/amd64` + `linux/arm64` 多架构镜像并推送至 `ghcr.io/<小写用户名>/<小写仓库名>:latest`（无需额外配置 Secret，若配置了 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 则同步双推），并在 Summary 输出一键命令。
+
+### 2. Docker / 独角鲸云 / VPS 一键运行
 ```bash
-pnpm install --frozen-lockfile
-pnpm package:web
+docker pull ghcr.io/<owner>/<repo>:latest
+docker run -d \
+  --name blogverse \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -e PASSWORD=123456 \
+  -v blogverse_data:/app/.data \
+  ghcr.io/<owner>/<repo>:latest
 ```
 
-命令会先静态导出，再生成：
-
-```text
-dist/                         # 网站静态文件夹，包含 index.html 和各路由 HTML
-artifacts/blogverse-pages.zip # 同一批 dist 文件的 ZIP，归档根目录就是网站根目录
-```
-
-`artifacts/` 和 `dist/` 在 `.gitignore` 中，不会被误提交。如果在 CI 中生成，先从构建工作流下载 `artifacts/blogverse-pages.zip` 文件；如页面只要目录，也可打包/传输整个 `dist/` 文件夹。
-
-要通过 Cloudflare 控制台上传：创建一个 **Direct Upload** 类型 Pages 项目，在 **Workers & Pages → Create application → Get started → Drag and drop your files** 选择项目名，然后把 `artifacts/blogverse-pages.zip` 或 `dist/` 文件夹拖入并部署。Cloudflare Dashboard 支持 ZIP 或文件夹；Direct Upload 每次手动上传时都要重新构建并上传。[2]
-
-也可用 Wrangler 上传同一个 `dist/` 目录。首次使用先登录并创建 Direct Upload 项目：
-
+### 3. Docker Compose（1Panel / Portainer）
 ```bash
-pnpm dlx wrangler login
-pnpm dlx wrangler pages project create blogverse
-pnpm package:web
-pnpm dlx wrangler pages deploy dist --project-name=blogverse
+docker compose up -d --build
 ```
 
-Wrangler 命令接收文件夹，不接收 ZIP；上传 ZIP 前先解压，或直接用 `dist/`。生产分支以外可用 `--branch=preview` 发布预览。[4] Pages Free 限制包含每个静态文件最大 25 MiB、每个站点最多 20,000 个文件；Dashboard 拖放单次最多 1,000 个文件。本项目当前静态导出远低于该文件数。[5]
+### 4. ClawCloud (Cloady) / Zeabur / Sealos 参数
+- **镜像地址**：`ghcr.io/<owner>/<repo>:latest`
+- **容器端口**：`3000`
+- **环境变量**：`PASSWORD=您的密码`（可选：`S3_*` 对象存储、`CF_*` D1 数据库）
+- **持久化路径**：`/app/.data`
 
-## Vercel
+---
 
-项目根部的 [`vercel.json`](vercel.json) 已设置安装命令 `pnpm install --frozen-lockfile`、构建命令 `pnpm build:web` 和输出目录 `dist`。在 Vercel Dashboard 导入 GitHub 仓库，Framework Preset 使用 Other（如自动检测不同，可在 Build & Deployment Settings 覆盖命令与目录），然后部署。Vercel Git 集成可在生产分支提交时创建生产部署，也为其他分支/PR 创建预览部署。[8][9][15]
+## 六、Vercel 与 Netlify 一键部署
 
-本项目使用 Expo `web.output: "static"`。静态导出按路由生成 HTML，不需 SPA catch-all rewrite；对动态路径必须在 `generateStaticParams()` 中列出构建时已知参数。若改成 `single` SPA 输出，才按 Expo 指南设置 fallback rewrite；不要把 SPA fallback 盲目加到当前静态多页站点。[6][15]
-
-在 Vercel Project Settings → Environment Variables 添加客户端公开变量。只把本手册标明的非秘密变量用于 Web 构建；更改值后触发新的部署。不要在 `EXPO_PUBLIC_*` 中存储秘密。[10][16][14]
-
-## Netlify
-
-根目录 [`netlify.toml`](netlify.toml) 已设置 Node 22、pnpm 9.12.0、构建命令 `pnpm build:web` 和发布目录 `dist`。在 Netlify 选择 **Add new project → Import an existing project**，连接 GitHub 仓库并部署；后续推送会自动重建。[11][12]
-
-如需连接独立 API，在 Netlify **Project configuration → Environment variables** 设置客户端公开构建变量，并按需选择部署上下文。变量修改后重新构建/部署；不要把服务端 API Key 或数据库密码写入 `EXPO_PUBLIC_*`。[20][14]
-
-手工上传需要先本地执行 `pnpm package:web`，然后用 Netlify 控制台上传预构建的 `dist/` 文件夹，或用 CLI：
-
-```bash
-pnpm dlx netlify-cli login
-pnpm dlx netlify-cli deploy --dir dist       # 草稿/预览部署
-pnpm dlx netlify-cli deploy --dir dist --prod # 生产部署
-```
-
-CLI 上传目录不会替你运行构建，所以先执行 `pnpm build:web` 或 `pnpm package:web`。[13] 当前 Expo 输出是 `static`，一般不需要 `/* /index.html 200` 这类 SPA 重写；该规则只适用于改成单页 `single` 输出的应用。[6][12]
-
-## GitHub Pages
-
-仓库提供 [`.github/workflows/pages.yml`](.github/workflows/pages.yml)：在 `main` 推送或手动运行时安装依赖、读取 GitHub Pages 的 base path、执行 `pnpm build:web`、上传 `dist` artifact 并发布。首次使用到仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。[21][22]
-
-工作流将 Pages 提供的路径传入 `EXPO_BASE_URL`。项目站点一般要带 `/<repository-name>`；用户/组织域名根站点或绑定根域名的站点使用空 base path。若你自行改工作流，不要漏掉该变量，否则子路径站点的 JS/CSS 资源会从错误 URL 加载。[7][21][22]
-
-GitHub Pages 是公开静态站点，即使源仓库私有，也不要把敏感内容编译进站点。Actions 只将 `vars.*` 映射给构建步骤；静态页面最终可由访问者下载。不要将 GitHub secrets 注入客户端导出产物。[22][23][24][25][14]
-
-## Expo EAS：Android / iOS 原生应用
-
-[`eas.json`](eas.json) 已提供 Android 内部分发 APK、iOS 模拟器构建与商店生产构建档案。先登录 Expo 并将项目关联到自己的 EAS 项目：
-
-```bash
-pnpm dlx eas-cli@latest login
-pnpm dlx eas-cli@latest build:configure
-```
-
-本项目已有稳定 `android.package`、`ios.bundleIdentifier` 和 app slug；配置时保留这些值，不要在更新版本时更换应用身份。之后可以执行：
-
-```bash
-# Android 内测/侧载 APK
-pnpm dlx eas-cli@latest build --platform android --profile preview
-
-# iOS 模拟器构建
-pnpm dlx eas-cli@latest build --platform ios --profile preview-simulator
-
-# Android AAB + iOS IPA 生产构建
-pnpm dlx eas-cli@latest build --platform all --profile production
-```
-
-生产构建完成后，如已配置商店凭据：
-
-```bash
-pnpm dlx eas-cli@latest submit --platform android --profile production
-pnpm dlx eas-cli@latest submit --platform ios --profile production
-```
-
-Android Play Store 通常提交 AAB；内测侧载使用 APK。iOS 送 TestFlight/App Store Connect 需要 Apple Developer 账户、签名凭据和 App Store Connect 应用记录；提交二进制不等于已经通过审核或发布。首次 EAS 使用需要按 CLI 提示链接项目并设置 Android keystore、iOS 证书/描述文件和商店凭据；不要将这些凭据提交进仓库。[26][27][28][29][30]
-
-## 可选 Express/tRPC API 部署
-
-静态托管只运行 Web 客户端。它不会运行 `server/` 下的 Node 服务器，也不会自动提供数据库、OAuth callback 或 `/api/trpc`。当前博客示例内容为本地演示数据；若后续启用服务端功能，需要单独部署 Node 22 API 与 MySQL。
-
-本项目提供 [`Dockerfile.api`](Dockerfile.api) 和 `.dockerignore`。支持 Docker 的平台使用：
-
-```bash
-docker build -f Dockerfile.api -t blogverse-api .
-docker run --rm -p 3000:3000 --env-file .env blogverse-api
-```
-
-不用 Docker 的 Node 服务可配置 Build command `pnpm install --frozen-lockfile && pnpm build:api`、Start command `pnpm start`、Health check `/api/health`。服务器监听平台注入的 `PORT`，未提供时使用 `3000`。API 编译输出位于 `server-dist/`，与静态 Web 的 `dist/` 分离。
-
-先为 API 配置数据库和服务器端变量；再把 `EXPO_PUBLIC_API_BASE_URL` 设置为 API 的 HTTPS 根地址。将 Web 站点域名加入 API 的 `ALLOWED_WEB_ORIGINS` 精确白名单。如果浏览器端使用 Cookie 登录，需配置生产 HTTPS 与 OAuth 服务端允许的回调地址。数据库首次初始化/迁移前，先在目标环境配置正确的 `DATABASE_URL`，再运行 `pnpm db:push`；只应在你确认的目标数据库执行。项目环境的开发数据库与生产数据库可能共享数据，请不要把迁移命令当成无害的构建步骤。
-
-## 官方参考
-
-[1]: https://developers.cloudflare.com/pages/get-started/git-integration/ "Cloudflare Pages Git 集成"
-[2]: https://developers.cloudflare.com/pages/get-started/direct-upload/ "Cloudflare Pages Direct Upload"
-[3]: https://developers.cloudflare.com/pages/configuration/build-configuration/ "Cloudflare Pages 构建配置"
-[4]: https://developers.cloudflare.com/workers/wrangler/commands/pages/ "Wrangler Pages 命令"
-[5]: https://developers.cloudflare.com/pages/platform/limits/ "Cloudflare Pages 限制"
-[6]: https://docs.expo.dev/router/web/static-rendering/ "Expo Router 静态渲染"
-[7]: https://docs.expo.dev/versions/latest/config/app/ "Expo App 配置"
-[8]: https://vercel.com/docs/git "Vercel Git 部署"
-[9]: https://vercel.com/docs/builds/configure-a-build "Vercel 构建设置"
-[10]: https://vercel.com/docs/environment-variables "Vercel 环境变量"
-[11]: https://docs.netlify.com/start/quickstarts/deploy-from-repository/ "Netlify 导入 Git 仓库"
-[12]: https://docs.netlify.com/build/configure-builds/file-based-configuration/ "Netlify 文件化构建配置"
-[13]: https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/ "Netlify CLI"
-[14]: https://docs.expo.dev/guides/environment-variables/ "Expo 环境变量"
-[15]: https://vercel.com/docs/project-configuration/vercel-json "Vercel 项目配置"
-[16]: https://vercel.com/docs/environment-variables/managing-environment-variables "Vercel 环境变量管理"
-[20]: https://docs.netlify.com/build/environment-variables/get-started/ "Netlify 环境变量"
-[21]: https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages "GitHub Pages Actions 部署"
-[22]: https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site "GitHub Pages 发布源配置"
-[23]: https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits "GitHub Pages 限制"
-[24]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables "GitHub Actions variables"
-[25]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets "GitHub Actions secrets"
-[26]: https://docs.expo.dev/build/introduction/ "Expo EAS Build"
-[27]: https://docs.expo.dev/build/eas-json/ "Expo EAS build profiles"
-[28]: https://docs.expo.dev/submit/android/ "Expo Android Submit"
-[29]: https://docs.expo.dev/submit/ios/ "Expo iOS Submit"
-[30]: https://docs.expo.dev/app-signing/security/ "Expo app signing security"
+- **Vercel**：仓库已内置 `vercel.json`，导入 GitHub 仓库后无需改动任何参数即可自动完成 `npm run build` 并部署 `dist/`。
+- **Netlify**：仓库已内置 `netlify.toml`（已锁定 Node 22 与 SPA 路由回退），导入 GitHub 仓库即可直接构建上线。
