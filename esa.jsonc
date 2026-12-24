@@ -1,0 +1,10 @@
+{
+  "name": "blogverse",
+  "entry": "./esa-function.js",
+  "installCommand": "npm install",
+  "buildCommand": "npm run build",
+  "assets": {
+    "directory": "./dist",
+    "notFoundStrategy": "singlePageApplication"
+  }
+}
